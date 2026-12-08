@@ -1,0 +1,23 @@
+name: Designite C# analysis
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  analyze:
+    name: Detect C# smells and duplication
+    runs-on: windows-latest
+    steps:
+      - name: Analyze with Designite
+        uses: DesigniteTools/designite_action@v1.6.0
+        with:
+          PAT: ${{ secrets.PAT }}
+          FOLDER_PATH: OrderManagementSystem
