@@ -43,12 +43,16 @@ jobs:
           /o:"$env:SONAR_ORGANIZATION"
           /d:sonar.token="$env:SONAR_TOKEN"
           /d:sonar.host.url="https://sonarcloud.io"
+          /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml"
 
       - name: Build solution
         run: dotnet build OrderManagementSystem.slnx --no-incremental
 
       - name: Run tests
-        run: dotnet test OrderManagementSystem.slnx --no-build --no-restore
+        run: >
+          dotnet test OrderManagementSystem.slnx --no-build --no-restore
+          --collect:"XPlat Code Coverage;Format=opencover"
+          --results-directory TestResults
 
       - name: Finish SonarQube Cloud analysis
         shell: pwsh
