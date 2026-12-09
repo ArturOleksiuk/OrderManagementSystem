@@ -5,121 +5,112 @@ namespace OrderManagementSystem;
 
 public class OrderService
 {
+    private const decimal PremiumDiscountRate = 0.10m;
+    private const decimal VipDiscountRate = 0.20m;
+    private const decimal StandardDeliveryCost = 150m;
+    private const decimal ExpressDeliveryCost = 300m;
+    private const decimal FreeDeliveryThreshold = 3000m;
+
     public void ProcessOrder(Order order)
     {
         Console.WriteLine($"Оброблення замовлення №{order.Id}");
 
-        if (order.Items.Count == 0)
+        if (!TryValidateOrder(order, out string validationError))
         {
-            Console.WriteLine("Помилка: замовлення повинно містити щонайменше одну позицію.");
+            Console.WriteLine($"Помилка: {LowercaseFirstLetter(validationError)}");
             return;
         }
 
-        foreach (OrderItem item in order.Items)
-        {
-            if (item.UnitPrice <= 0)
-            {
-                Console.WriteLine($"Помилка: ціна товару «{item.Name}» повинна бути додатною.");
-                return;
-            }
-
-            if (item.Quantity <= 0)
-            {
-                Console.WriteLine($"Помилка: кількість товару «{item.Name}» повинна бути додатною.");
-                return;
-            }
-        }
-
-        decimal subtotal = 0m;
-        foreach (OrderItem item in order.Items)
-        {
-            subtotal += item.UnitPrice * item.Quantity;
-        }
-
-        decimal discount = 0m;
-        if (order.CustomerType == CustomerType.Premium || order.CustomerType == CustomerType.Vip)
-        {
-            if (order.CustomerType == CustomerType.Premium)
-            {
-                discount = subtotal * 0.10m;
-            }
-            else
-            {
-                discount = subtotal * 0.20m;
-            }
-        }
-
-        decimal discountedSubtotal = subtotal - discount;
-        decimal delivery;
-        if (order.IsExpressDelivery)
-        {
-            delivery = 300m;
-        }
-        else if (discountedSubtotal >= 3000m)
-        {
-            delivery = 0m;
-        }
-        else
-        {
-            delivery = 150m;
-        }
-
-        decimal total = discountedSubtotal + delivery;
-        string invoice = FormatInvoice(order, subtotal, discount, discountedSubtotal, delivery, total);
-        Console.WriteLine(invoice);
+        InvoiceTotals totals = CalculateTotals(order);
+        Console.WriteLine(FormatInvoice(order, totals));
         Console.WriteLine("Замовлення оброблено.");
     }
 
     public string GenerateInvoice(Order order)
     {
-        if (order.Items.Count == 0)
+        if (!TryValidateOrder(order, out string validationError))
         {
-            throw new ArgumentException("Замовлення повинно містити щонайменше одну позицію.", nameof(order));
+            throw new ArgumentException(validationError, nameof(order));
         }
 
-        decimal subtotal = 0m;
+        InvoiceTotals totals = CalculateTotals(order);
+        return FormatInvoice(order, totals);
+    }
+
+    private static bool TryValidateOrder(Order order, out string validationError)
+    {
+        if (order.Items.Count == 0)
+        {
+            validationError = "Замовлення повинно містити щонайменше одну позицію.";
+            return false;
+        }
+
         foreach (OrderItem item in order.Items)
         {
             if (item.UnitPrice <= 0)
             {
-                throw new ArgumentException($"Ціна товару «{item.Name}» повинна бути додатною.", nameof(order));
+                validationError = $"Ціна товару «{item.Name}» повинна бути додатною.";
+                return false;
             }
 
             if (item.Quantity <= 0)
             {
-                throw new ArgumentException($"Кількість товару «{item.Name}» повинна бути додатною.", nameof(order));
+                validationError = $"Кількість товару «{item.Name}» повинна бути додатною.";
+                return false;
             }
+        }
 
+        validationError = string.Empty;
+        return true;
+    }
+
+    private static string LowercaseFirstLetter(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            return value;
+        }
+
+        return char.ToLowerInvariant(value[0]) + value[1..];
+    }
+
+    private static InvoiceTotals CalculateTotals(Order order)
+    {
+        decimal subtotal = 0m;
+        foreach (OrderItem item in order.Items)
+        {
             subtotal += item.UnitPrice * item.Quantity;
         }
 
-        decimal discount = 0m;
-        if (order.CustomerType == CustomerType.Premium)
-        {
-            discount = subtotal * 0.10m;
-        }
-        else if (order.CustomerType == CustomerType.Vip)
-        {
-            discount = subtotal * 0.20m;
-        }
-
+        decimal discount = CalculateDiscount(subtotal, order.CustomerType);
         decimal discountedSubtotal = subtotal - discount;
-        decimal delivery = 150m;
-        if (order.IsExpressDelivery)
-        {
-            delivery = 300m;
-        }
-        else if (discountedSubtotal >= 3000m)
-        {
-            delivery = 0m;
-        }
-
+        decimal delivery = CalculateDelivery(order.IsExpressDelivery, discountedSubtotal);
         decimal total = discountedSubtotal + delivery;
-        return FormatInvoice(order, subtotal, discount, discountedSubtotal, delivery, total);
+
+        return new InvoiceTotals(subtotal, discount, discountedSubtotal, delivery, total);
     }
 
-    private string FormatInvoice(Order order, decimal subtotal, decimal discount,
-        decimal discountedSubtotal, decimal delivery, decimal total)
+    private static decimal CalculateDiscount(decimal subtotal, CustomerType customerType)
+    {
+        return customerType switch
+        {
+            CustomerType.Premium => subtotal * PremiumDiscountRate,
+            CustomerType.Vip => subtotal * VipDiscountRate,
+            _ => 0m
+        };
+    }
+
+    private static decimal CalculateDelivery(bool isExpressDelivery, decimal discountedSubtotal)
+    {
+        if (isExpressDelivery)
+        {
+            return ExpressDeliveryCost;
+        }
+
+        return discountedSubtotal >= FreeDeliveryThreshold ? 0m : StandardDeliveryCost;
+    }
+
+    private static string FormatInvoice(Order order, InvoiceTotals totals)
     {
         CultureInfo culture = CultureInfo.GetCultureInfo("uk-UA");
         StringBuilder invoice = new();
@@ -133,11 +124,18 @@ public class OrderService
         }
 
         string deliveryType = order.IsExpressDelivery ? "експрес" : "стандартна";
-        invoice.AppendLine(culture, $"Вартість товарів: {subtotal:F2} грн");
-        invoice.AppendLine(culture, $"Знижка: {discount:F2} грн");
-        invoice.AppendLine(culture, $"Вартість після знижки: {discountedSubtotal:F2} грн");
-        invoice.AppendLine(culture, $"Доставка ({deliveryType}): {delivery:F2} грн");
-        invoice.Append(culture, $"До сплати: {total:F2} грн");
+        invoice.AppendLine(culture, $"Вартість товарів: {totals.Subtotal:F2} грн");
+        invoice.AppendLine(culture, $"Знижка: {totals.Discount:F2} грн");
+        invoice.AppendLine(culture, $"Вартість після знижки: {totals.DiscountedSubtotal:F2} грн");
+        invoice.AppendLine(culture, $"Доставка ({deliveryType}): {totals.Delivery:F2} грн");
+        invoice.Append(culture, $"До сплати: {totals.Total:F2} грн");
         return invoice.ToString();
     }
+
+    private sealed record InvoiceTotals(
+        decimal Subtotal,
+        decimal Discount,
+        decimal DiscountedSubtotal,
+        decimal Delivery,
+        decimal Total);
 }
